@@ -4,7 +4,7 @@
 #include "esp_nvs.h"
 
 #define MAX_LISTENERS 5 // Maximum number of listeners that can be registered to receive weight updates
-#define MAX_WINDOW 10   // Maximum window size for moving average filter, can be adjusted based on requirements
+#define MAX_WINDOW 50   // Maximum window size for moving average filter, can be adjusted based on requirements
 #define STAB_WINDOW 10
 
 static const char *TAG = "weight";
@@ -131,7 +131,7 @@ esp_err_t esp_weight_indicator_set_defaults(esp_weight_indicator_handle_t handle
     handle->persistent.stable_time_ms = 1000;
     handle->persistent.filter_config.type = WEIGHT_FILTER_MOVING_AVG;
     handle->persistent.filter_config.alpha = 0.1f;
-    handle->persistent.filter_config.window_size = 5;
+    handle->persistent.filter_config.window_size = 50 % MAX_WINDOW;
     handle->persistent.tare = 0.0f;
     handle->persistent.tare_enabled = false;
 
@@ -149,10 +149,12 @@ static int32_t raw_mean(esp_weight_indicator_handle_t handle)
 
 static float moving_avg(esp_weight_indicator_handle_t handle)
 {
-    handle->filter_state.window[handle->filter_state.index] = handle->last_event.weight;
-    handle->filter_state.index = (handle->filter_state.index + 1) % MAX_WINDOW;
+    uint32_t window_size = handle->persistent.filter_config.window_size;
 
-    if (handle->filter_state.count < MAX_WINDOW)
+    handle->filter_state.window[handle->filter_state.index] = handle->last_event.weight;
+    handle->filter_state.index = (handle->filter_state.index + 1) % window_size; //%MAX_WINDOW
+
+    if (handle->filter_state.count < window_size) //%MAX_WINDOW)
         handle->filter_state.count++;
 
     float sum = 0;
@@ -402,6 +404,18 @@ esp_err_t esp_weight_calibration_set_scale(esp_weight_indicator_handle_t handle,
 esp_err_t esp_weight_indicator_set_filter(esp_weight_indicator_handle_t handle, weight_filter_config_t *filter_config)
 {
     ESP_RETURN_ON_FALSE(handle && filter_config, ESP_ERR_INVALID_ARG, TAG, "Invalid arguments");
+
+    if (filter_config->window_size < 1)
+        filter_config->window_size = 1;
+
+    if (filter_config->window_size > MAX_WINDOW)
+        filter_config->window_size = MAX_WINDOW;
+
+    if (filter_config->alpha < 0.0f)
+        filter_config->alpha = 0.0f;
+
+    if (filter_config->alpha > 1.0f)
+        filter_config->alpha = 1.0f;
 
     handle->persistent.filter_config = *filter_config;
 

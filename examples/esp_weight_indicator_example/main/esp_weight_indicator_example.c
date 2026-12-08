@@ -384,7 +384,7 @@ void app_main(void)
         .filter_config = {
             .type = WEIGHT_FILTER_MOVING_AVG,
             .alpha = 0.1,
-            .window_size = 5
+            .window_size = 4
         },
         .stability_config = {
             .threshold = 0.001
@@ -424,14 +424,14 @@ void app_main(void)
 
     //update filter configuration
     weight_filter_config_t new_filter_config = {
-        .type = WEIGHT_FILTER_MOVING_AVG,
-        .window_size = 5,
-        .alpha = 0.1
+        .type =  WEIGHT_FILTER_EMA, //WEIGHT_FILTER_MOVING_AVG,
+        .window_size = 4,
+        .alpha = 0.01
     };
 
     esp_weight_indicator_set_filter(weight_indicator_handle, &new_filter_config);
 
-    esp_weight_indicator_set_decimals(weight_indicator_handle, 3);
+    esp_weight_indicator_set_decimals(weight_indicator_handle, 2);
 
     esp_weight_indicator_set_unit(weight_indicator_handle, ESP_WEIGHT_INDICATOR_UNIT_G);
 
