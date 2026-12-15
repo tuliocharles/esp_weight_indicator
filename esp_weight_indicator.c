@@ -2,10 +2,13 @@
 #include "esp_weight_indicator.h"
 #include "esp_check.h"
 #include "esp_nvs.h"
+#include <math.h>
 
 #define MAX_LISTENERS 5 // Maximum number of listeners that can be registered to receive weight updates
 #define MAX_WINDOW 50   // Maximum window size for moving average filter, can be adjusted based on requirements
 #define STAB_WINDOW 10
+#define UNSTABLE_COUNT_LIMIT 3
+#define ZERO_TRACKING_ALPHA 0.3f //  
 
 static const char *TAG = "weight";
 
@@ -30,6 +33,7 @@ typedef struct
     int32_t buf_raw[STAB_WINDOW];
     int32_t index;
     int32_t count;
+    uint8_t unstable_count;
 
 } stability_state_t;
 
@@ -74,6 +78,10 @@ typedef struct
     float tare;
     bool tare_enabled;
 
+    //
+    esp_weight_division_t division; // step size for weight stepping
+    float maximum_weight;           // maximum weight for the indicator
+    float zero_tracking_offset_percent; // offset for zero tracking (as a percentage of maximum weight)
 } weight_persistent_t;
 
 struct esp_weight_indicator_t
@@ -93,9 +101,74 @@ struct esp_weight_indicator_t
     esp_weight_indicator_update_cb_t update_callback; // Callback function for updates
     // esp_weight_indicator_notify_cb_t notify_callback; // Callback function for writes
 
+    // zero tracking offset
+    float zero_tracking_offset;
+
     // persistent storage fields
     esp_nvs_handle_t esp_nvs_handle;
 };
+
+static void reset_filter_state(weight_filter_state_t *filter_state)
+{
+    filter_state->count = 0;
+    filter_state->index = 0;
+    // filter_state->ema_value = 0.0f;
+}
+
+static void zero_tracking_update(esp_weight_indicator_handle_t handle)
+{
+    // Verifica se o rastreamento está habilitado
+    if (handle->persistent.zero_tracking_offset_percent <= 0.0f)
+        return;
+
+    // Verifica estabilidade
+    if (!handle->last_event.stable)
+        return;
+
+    const float max_weight = handle->persistent.maximum_weight;
+
+    printf("Max weight: %.2f\n", max_weight);
+    if (max_weight <= 0.0f)
+        return;
+
+    // Faixa de atuação: 0,5% da capacidade máxima
+    const float zero_window =
+        max_weight * handle->persistent.zero_tracking_offset_percent / 100.0f; //zero_tracking_window_percent 0.5f
+
+    printf("Zero window: %.4f\n", zero_window);
+    // Erro residual da medição
+    const float error = handle->last_event.weight;
+
+    printf("Error: %.4f\n", error);
+    // Verifica se está próximo do zero
+    if (fabsf(error) > zero_window)
+        return;
+
+    // Limite máximo de correção acumulad
+    const float max_offset =
+        max_weight *
+        handle->persistent.zero_tracking_offset_percent / 100.0f;
+
+    printf("Max offset: %.4f\n", max_offset);
+    // Atualização gradual
+    float new_offset =
+        handle->zero_tracking_offset + ZERO_TRACKING_ALPHA * error; //
+
+    printf("New offset: %.4f\n", new_offset);
+    // Limita o offset
+    if (new_offset > max_offset)
+        new_offset = max_offset;
+
+    if (new_offset < -max_offset)
+        new_offset = -max_offset;
+
+    printf("Limited offset: %.4f\n", new_offset);
+
+    handle->zero_tracking_offset = new_offset;
+}
+
+
+
 
 const char *esp_weight_indicator_unit_to_str(esp_weight_unit_t unit)
 {
@@ -134,6 +207,9 @@ esp_err_t esp_weight_indicator_set_defaults(esp_weight_indicator_handle_t handle
     handle->persistent.filter_config.window_size = 50 % MAX_WINDOW;
     handle->persistent.tare = 0.0f;
     handle->persistent.tare_enabled = false;
+    handle->persistent.division = ESP_WEIGHT_DIVISION_1;
+    handle->persistent.maximum_weight = 5.0f; // 5 kg
+    handle->persistent.zero_tracking_offset_percent = 0.3f; // 0.1% do peso máximo
 
     return esp_nvs_save_blob(handle->esp_nvs_handle, &handle->persistent, sizeof(weight_persistent_t));
 }
@@ -182,7 +258,7 @@ static float ema(esp_weight_indicator_handle_t handle)
 
 static void stability_push(esp_weight_indicator_handle_t handle)
 {
-    handle->stability_state.buf[handle->stability_state.index] = handle->last_event.filtered;
+    handle->stability_state.buf[handle->stability_state.index] = handle->last_event.weight;
     handle->stability_state.buf_raw[handle->stability_state.index] = handle->last_event.raw;
 
     handle->stability_state.index = (handle->stability_state.index + 1) % STAB_WINDOW;
@@ -211,6 +287,38 @@ static bool stability_check(esp_weight_indicator_handle_t handle)
     return (max - min) < handle->persistent.stable_threshold;
 }
 
+static float filter_update(esp_weight_indicator_handle_t handle)
+{
+    // Controle da estabilidade
+    if (handle->last_event.stable)
+    {
+        handle->stability_state.unstable_count = 0;
+    }
+    else if (handle->stability_state.unstable_count < UNSTABLE_COUNT_LIMIT)
+    {
+        handle->stability_state.unstable_count++;
+    }
+    else
+    {
+        reset_filter_state(&handle->filter_state);
+        return handle->last_event.weight;
+    }
+
+    // Seleção do filtro
+    switch (handle->persistent.filter_config.type)
+    {
+    case WEIGHT_FILTER_MOVING_AVG:
+        return moving_avg(handle);
+
+    case WEIGHT_FILTER_EMA:
+        return ema(handle);
+
+    default:
+        return handle->last_event.weight;
+    }
+}
+
+
 esp_err_t esp_weight_indicator_init(esp_weight_indicator_config_t *config, esp_weight_indicator_handle_t *handle)
 {
 
@@ -222,6 +330,9 @@ esp_err_t esp_weight_indicator_init(esp_weight_indicator_config_t *config, esp_w
 
     // esp_weight_indicator->weight = config->weight;
     esp_weight_indicator->driver = config->driver;
+
+    // initialize zero track event
+    esp_weight_indicator->zero_tracking_offset = 0.0f;
 
     // Initialize NVS for persistent storage
     esp_nvs_config_t nvs_config = {
@@ -316,26 +427,23 @@ esp_err_t esp_weight_indicator_update(esp_weight_indicator_handle_t handle)
     {
         ret = handle->update_callback(handle->driver, &handle->last_event.raw);
 
-        handle->last_event.weight = (float)(handle->last_event.raw - handle->persistent.offset) * handle->persistent.scale;
+        // compute calibrated weight
+        handle->last_event.weight = (float)(handle->last_event.raw - handle->persistent.offset) * handle->persistent.scale - handle->zero_tracking_offset;
 
-        switch (handle->persistent.filter_config.type)
-        {
-        case WEIGHT_FILTER_MOVING_AVG:
-            handle->last_event.filtered = moving_avg(handle);
-            break;
-        case WEIGHT_FILTER_EMA:
-            handle->last_event.filtered = ema(handle);
-            break;
-        default:
-            handle->last_event.filtered = handle->last_event.weight;
-            break;
-        }
-
+        // check stability
         stability_push(handle);
         handle->last_event.stable = stability_check(handle);
 
+        // apply filter
+        handle->last_event.filtered = filter_update(handle);
+
+        // Atualização do zero_tracking_offset
+        zero_tracking_update(handle);
+        
         return ret;
     }
+
+    
 
     ESP_LOGW(TAG, "Update callback not registered");
     return ESP_ERR_INVALID_STATE;
@@ -348,9 +456,16 @@ esp_err_t esp_weight_indicator_notify(esp_weight_indicator_handle_t handle)
 
     double factor = esp_weight_indicator_unit_to_factor(handle->persistent.unit);
 
+    // falta pegar ESP_WEIGHT_DIVISION_1, ESP_WEIGHT_DIVISION_2, ESP_WEIGHT_DIVISION_5 e COLCOAR NO MEIO DO PERSISNTS. TESTANDO
+    const float step_size = (float)handle->persistent.division * powf(10.0f, -(float)handle->persistent.decimals); // modificar na biblioteca #mudança
+    const float weight = (float)((double)handle->last_event.weight * factor);                                      // modificar na biblioteca #mudança
+    const float filtered = (float)((double)handle->last_event.filtered * factor);                                  // modificar na biblioteca #mudança
+
     esp_weight_event_t event = {
-        .weight = (float)((double)handle->last_event.weight * factor),
-        .filtered = (float)((double)handle->last_event.filtered * factor),
+        .weight = weight,                                           // modificar na biblioteca #mudança
+        .filtered = filtered,                                       // modificar na biblioteca #mudança
+        .step_size = step_size,                                     // modificar na biblioteca #mudança
+        .weight_stepped = roundf(filtered / step_size) * step_size, // modificar na biblioteca #mudança
         .raw = handle->last_event.raw,
         .stable = handle->last_event.stable,
         .decimals = handle->persistent.decimals,
@@ -420,9 +535,8 @@ esp_err_t esp_weight_indicator_set_filter(esp_weight_indicator_handle_t handle, 
     handle->persistent.filter_config = *filter_config;
 
     // Reset filter state
-    handle->filter_state.count = 0;
-    handle->filter_state.index = 0;
-    handle->filter_state.ema_value = 0;
+    reset_filter_state(&handle->filter_state);
+    // handle->filter_state.ema_value = 0;
 
     return esp_nvs_save_blob(handle->esp_nvs_handle, &handle->persistent, sizeof(weight_persistent_t));
 }
@@ -453,6 +567,15 @@ esp_err_t esp_weight_indicator_set_unit(esp_weight_indicator_handle_t handle, es
         return ESP_ERR_INVALID_ARG;
 
     handle->persistent.unit = unit;
+
+    return esp_nvs_save_blob(handle->esp_nvs_handle, &handle->persistent, sizeof(weight_persistent_t));
+}
+
+esp_err_t esp_weight_indicator_set_division(esp_weight_indicator_handle_t handle, esp_weight_division_t division)
+{
+    ESP_RETURN_ON_FALSE(handle, ESP_ERR_INVALID_ARG, TAG, "Invalid arguments");
+
+    handle->persistent.division = division;
 
     return esp_nvs_save_blob(handle->esp_nvs_handle, &handle->persistent, sizeof(weight_persistent_t));
 }

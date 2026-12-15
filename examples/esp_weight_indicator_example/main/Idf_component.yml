@@ -5,6 +5,6 @@ dependencies:
     version: ">=0.0.3"
     # for local developmente, use the local
     # copy of the component
-    # override_path: "../../../"
+    override_path: "../../../"
   lvgl/lvgl: "9.2.0"
   esp_lcd_sh1107: "^1"

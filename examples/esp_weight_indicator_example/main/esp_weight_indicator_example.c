@@ -40,6 +40,9 @@ static const char *TAG = "main";
 #elif CONFIG_IDF_TARGET_ESP32C6
 #define PIN_NUM_DOUT 23
 #define PIN_NUM_PD_SCK 15
+#elif CONFIG_IDF_TARGET_ESP32S3
+#define PIN_NUM_DOUT 14
+#define PIN_NUM_PD_SCK 12
 #else
 #error "ESP32 target not supported"
 #endif
@@ -54,6 +57,9 @@ static const char *TAG = "main";
 #elif CONFIG_IDF_TARGET_ESP32C6
 #define EXAMPLE_PIN_NUM_SDA 19
 #define EXAMPLE_PIN_NUM_SCL 18
+#elif CONFIG_IDF_TARGET_ESP32S3
+#define EXAMPLE_PIN_NUM_SDA 36
+#define EXAMPLE_PIN_NUM_SCL 37
 #else
 #error "ESP32 target not supported"
 #endif
@@ -313,7 +319,7 @@ static void oled_task(void *arg)
         xQueueReceive(queue, &strain_disp, portMAX_DELAY);
         _lock_acquire(&lvgl_api_lock);
     
-        sprintf(strain_str, "%.*f %s", strain_disp.decimals, strain_disp.filtered, esp_weight_indicator_unit_to_str(strain_disp.unit));
+        sprintf(strain_str, "%.*f %s", strain_disp.decimals, strain_disp.weight_stepped, esp_weight_indicator_unit_to_str(strain_disp.unit));
         lv_label_set_text(label_weight, strain_str);
     
         _lock_release(&lvgl_api_lock);
@@ -352,7 +358,9 @@ esp_err_t notify_weight_dispay(void *ctx , const esp_weight_event_t *e){
         .stable = e->stable,
         .filtered = e->filtered,
         .decimals = e->decimals,
-        .unit = e->unit
+        .unit = e->unit,
+        .step_size = e->step_size,
+        .weight_stepped = e->weight_stepped
     };
 
     xQueueSend(queue, &event, portMAX_DELAY);
@@ -387,7 +395,7 @@ void app_main(void)
             .window_size = 4
         },
         .stability_config = {
-            .threshold = 0.001
+            .threshold = 0.1
         }
     };
 
@@ -431,9 +439,11 @@ void app_main(void)
 
     esp_weight_indicator_set_filter(weight_indicator_handle, &new_filter_config);
 
-    esp_weight_indicator_set_decimals(weight_indicator_handle, 2);
+    esp_weight_indicator_set_decimals(weight_indicator_handle, 1);
 
     esp_weight_indicator_set_unit(weight_indicator_handle, ESP_WEIGHT_INDICATOR_UNIT_G);
+
+    esp_weight_indicator_set_division(weight_indicator_handle, ESP_WEIGHT_DIVISION_1);
 
     while (1) {
   

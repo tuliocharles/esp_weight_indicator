@@ -9,6 +9,13 @@
 // of these components from the weight indicator code.
 
 typedef enum {
+    ESP_WEIGHT_DIVISION_1 = 1,
+    ESP_WEIGHT_DIVISION_2 = 2,
+    ESP_WEIGHT_DIVISION_5 = 5
+} esp_weight_division_t;
+
+
+typedef enum {
     ESP_WEIGHT_INDICATOR_UNIT_MG = 0,
     ESP_WEIGHT_INDICATOR_UNIT_G,
     ESP_WEIGHT_INDICATOR_UNIT_KG,
@@ -16,14 +23,17 @@ typedef enum {
     ESP_WEIGHT_INDICATOR_UNIT_MAX
 } esp_weight_unit_t;
 
+
 typedef struct
 {
     float weight;
     float filtered;
+    float weight_stepped;/* modificar na biblioteca #mudança*/
+    float step_size;/* modificar na biblioteca #mudança*/
     int32_t raw;
     bool stable;
-    uint8_t decimals;        // Number of decimal places to display
-    esp_weight_unit_t unit; // Unit of measurement
+    uint8_t decimals;            // Number of decimal places to display
+    esp_weight_unit_t unit;      // Unit of measurement
 } esp_weight_event_t;
 
 typedef enum {
@@ -83,5 +93,8 @@ esp_err_t esp_weight_indicator_set_unit(esp_weight_indicator_handle_t handle, es
 const char *esp_weight_indicator_unit_to_str(esp_weight_unit_t unit);
 
 double esp_weight_indicator_unit_to_factor(esp_weight_unit_t unit);
+
+esp_err_t esp_weight_indicator_set_division(esp_weight_indicator_handle_t handle, esp_weight_division_t division);
+
 
 #endif
