@@ -33,6 +33,7 @@ typedef struct
     float step_size;
     int32_t raw;
     bool stable;
+    bool peak;
     uint8_t decimals;            // Number of decimal places to display
     esp_weight_unit_t unit;      // Unit of measurement
 } esp_weight_event_t;
@@ -97,5 +98,10 @@ double esp_weight_indicator_unit_to_factor(esp_weight_unit_t unit);
 
 esp_err_t esp_weight_indicator_set_division(esp_weight_indicator_handle_t handle, esp_weight_division_t division);
 
+esp_err_t esp_weight_indicator_set_max_weight(esp_weight_indicator_handle_t handle, float max_weight);
+
+esp_err_t esp_weight_indicator_zero_tracking_enable(esp_weight_indicator_handle_t handle, bool enable);
+
+esp_err_t esp_weight_indicator_peak_detection_enable(esp_weight_indicator_handle_t handle, bool enable);
 
 #endif

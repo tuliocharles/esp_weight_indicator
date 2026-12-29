@@ -309,21 +309,28 @@ static void oled_task(void *arg)
 
     esp_weight_event_t strain_disp;
     char strain_str[20];
-    bool peak = 0;
+    
 
     while (1)
     {
         xQueueReceive(queue, &strain_disp, portMAX_DELAY);
         _lock_acquire(&lvgl_api_lock);
 
-        sprintf(strain_str, "%.*f %s", strain_disp.decimals, strain_disp.weight_stepped, esp_weight_indicator_unit_to_str(strain_disp.unit));
+        if (strain_disp.peak) {
+            sprintf(strain_str, "%.*f %s", strain_disp.decimals, strain_disp.peak_weight, esp_weight_indicator_unit_to_str(strain_disp.unit));
+
+        }
+        else {
+            sprintf(strain_str, "%.*f %s", strain_disp.decimals, strain_disp.weight_stepped, esp_weight_indicator_unit_to_str(strain_disp.unit));
+        }
+    
         lv_label_set_text(label_weight, strain_str);
 
         _lock_release(&lvgl_api_lock);
 
         _lock_acquire(&lvgl_api_lock);
 
-        if (peak)
+        if (strain_disp.peak)
         {
             lv_label_set_text(label_S, "P");
         }
@@ -368,7 +375,9 @@ esp_err_t notify_weight_dispay(void *ctx, const esp_weight_event_t *e)
         .unit = e->unit,
         .step_size = e->step_size,
         .weight_stepped = e->weight_stepped,
-        .peak_weight = e->peak_weight};
+        .peak_weight = e->peak_weight,
+        .peak = e->peak
+    };
 
     xQueueSend(queue, &event, portMAX_DELAY);
 

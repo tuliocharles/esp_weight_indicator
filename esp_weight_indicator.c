@@ -332,6 +332,9 @@ esp_err_t esp_weight_indicator_init(esp_weight_indicator_config_t *config, esp_w
     esp_weight_indicator->zero_tracking_offset = 0.0f;
     esp_weight_indicator->zero_tracking_enabled = false;
 
+    // initialize peak detect false
+    esp_weight_indicator->last_event.peak = false;
+
     // Initialize NVS for persistent storage
     esp_nvs_config_t nvs_config = {
         .name_space = "weight",
@@ -358,19 +361,6 @@ esp_err_t esp_weight_indicator_init(esp_weight_indicator_config_t *config, esp_w
 
         esp_weight_indicator_set_defaults(esp_weight_indicator);
 
-        /*esp_weight_indicator->persistent.offset = -13300;
-        esp_weight_indicator->persistent.scale = 4.9 / 1000000.0f;
-        esp_weight_indicator->persistent.decimals = 2;
-        esp_weight_indicator->persistent.stable_threshold = 0.5f; // example threshold
-        esp_weight_indicator->persistent.stable_time_ms = 1000;   // example time
-        esp_weight_indicator->persistent.filter_config.alpha = config->filter_config.alpha;
-        esp_weight_indicator->persistent.filter_config.type = config->filter_config.type;
-        esp_weight_indicator->persistent.filter_config.window_size = config->filter_config.window_size;
-        esp_weight_indicator->persistent.stable_threshold = config->stability_config.threshold;
-        esp_weight_indicator->persistent.tare = 0.0f;
-        esp_weight_indicator->persistent.tare_enabled = false;
-        ret = esp_nvs_save_blob(esp_weight_indicator->esp_nvs_handle, &esp_weight_indicator->persistent, sizeof(weight_persistent_t));
-        */
         if (ret != ESP_OK)
         {
             ESP_LOGE(TAG, "Failed to save default calibration data: %s", esp_err_to_name(ret));
@@ -585,4 +575,36 @@ esp_err_t esp_weight_indicator_set_division(esp_weight_indicator_handle_t handle
     handle->persistent.division = division;
 
     return esp_nvs_save_blob(handle->esp_nvs_handle, &handle->persistent, sizeof(weight_persistent_t));
+}
+
+// function to set the maximum weight for the indicator
+esp_err_t esp_weight_indicator_set_max_weight(esp_weight_indicator_handle_t handle, float max_weight)
+{
+    ESP_RETURN_ON_FALSE(handle, ESP_ERR_INVALID_ARG, TAG, "Invalid arguments");
+
+    handle->persistent.maximum_weight = max_weight;
+
+    return esp_nvs_save_blob(handle->esp_nvs_handle, &handle->persistent, sizeof(weight_persistent_t));
+}
+
+// function to enable or disable zero tracking
+esp_err_t esp_weight_indicator_zero_tracking_enable(esp_weight_indicator_handle_t handle, bool enable)
+{
+    ESP_RETURN_ON_FALSE(handle, ESP_ERR_INVALID_ARG, TAG, "Invalid arguments");
+
+    handle->zero_tracking_enabled = enable;
+    handle->zero_tracking_offset = 0.0f; // reset zero tracking offset when enabling/disabling
+
+    return ESP_OK;
+}
+
+// function to enable or disable peak detection
+esp_err_t esp_weight_indicator_peak_detection_enable(esp_weight_indicator_handle_t handle, bool enable)
+{
+    ESP_RETURN_ON_FALSE(handle, ESP_ERR_INVALID_ARG, TAG, "Invalid arguments");
+
+    handle->last_event.peak = enable;
+    handle->last_event.peak_weight = 0.0f; // reset peak weight when enabling peak detection
+
+    return ESP_OK;
 }
