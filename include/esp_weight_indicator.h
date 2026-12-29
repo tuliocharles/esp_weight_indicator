@@ -27,9 +27,10 @@ typedef enum {
 typedef struct
 {
     float weight;
+    float peak_weight;
     float filtered;
-    float weight_stepped;/* modificar na biblioteca #mudança*/
-    float step_size;/* modificar na biblioteca #mudança*/
+    float weight_stepped;
+    float step_size;
     int32_t raw;
     bool stable;
     uint8_t decimals;            // Number of decimal places to display
