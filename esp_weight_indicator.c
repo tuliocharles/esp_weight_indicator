@@ -463,6 +463,7 @@ esp_err_t esp_weight_indicator_notify(esp_weight_indicator_handle_t handle)
         .step_size = step_size,                                     
         .weight_stepped = roundf(filtered / step_size) * step_size, 
         .peak_weight = peak_weight,
+        .peak = handle->last_event.peak,
         .raw = handle->last_event.raw,
         .stable = handle->last_event.stable,
         .decimals = handle->persistent.decimals,
